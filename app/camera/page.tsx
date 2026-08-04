@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
 import {
   LiveKitRoom,
   useLocalParticipant,
@@ -14,11 +15,27 @@ import '@livekit/components-styles'
 interface TokenResponse {
   token: string
   url: string
+  room_slug: string
 }
 
 export default function CameraPage() {
-  // Nome lido de forma síncrona (mesma técnica que já usamos antes,
-  // evita o warning react-hooks/set-state-in-effect)
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-black text-white flex items-center justify-center p-4">
+          <p className="text-zinc-500 text-sm">Carregando...</p>
+        </div>
+      }
+    >
+      <CameraPageContent />
+    </Suspense>
+  )
+}
+
+function CameraPageContent() {
+  const searchParams = useSearchParams()
+  const inviteToken = searchParams.get('invite_token')
+
   const [cameraName] = useState(() => {
     if (typeof window === 'undefined') return 'Câmera 1'
     return new URLSearchParams(window.location.search).get('name') || 'Câmera 1'
@@ -28,21 +45,31 @@ export default function CameraPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    const identity = `camera-${crypto.randomUUID().slice(0, 8)}`
+    if (!inviteToken) {
+      queueMicrotask(() => setError('Link de convite inválido ou ausente.'))
+      return
+    }
 
     fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/token?room=futebol&identity=${identity}&name=${encodeURIComponent(cameraName)}&role=camera`
+      `${process.env.NEXT_PUBLIC_API_URL}/token/camera?invite_token=${inviteToken}&name=${encodeURIComponent(cameraName)}`
     )
-      .then(res => {
-        if (!res.ok) throw new Error('Falha ao buscar token')
+      .then(async res => {
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}))
+          throw new Error(body.detail || 'Falha ao buscar token')
+        }
         return res.json()
       })
-      .then((data: TokenResponse) => setTokenData(data))
+      .then((data: TokenResponse) => {
+        queueMicrotask(() => setTokenData(data))
+      })
       .catch(err => {
         console.error('Erro ao obter token:', err)
-        setError('Não foi possível conectar ao servidor de sinalização.')
+        queueMicrotask(() => {
+          setError(err.message || 'Não foi possível conectar ao servidor de sinalização.')
+        })
       })
-  }, [cameraName])
+  }, [inviteToken, cameraName])
 
   if (error) {
     return (
@@ -65,17 +92,17 @@ export default function CameraPage() {
       token={tokenData.token}
       serverUrl={tokenData.url}
       connect={true}
-      video={false} // controlamos manualmente via botão, como no fluxo original
+      video={false}
       audio={false}
       data-lk-theme="default"
       style={{ height: '100vh' }}
     >
-      <CameraView cameraName={cameraName} />
+      <CameraView cameraName={cameraName} roomSlug={tokenData.room_slug} />
     </LiveKitRoom>
   )
 }
 
-function CameraView({ cameraName }: { cameraName: string }) {
+function CameraView({ cameraName, roomSlug }: { cameraName: string; roomSlug: string }) {
   const { localParticipant } = useLocalParticipant()
   const connectionState = useConnectionState()
   const [isCameraActive, setIsCameraActive] = useState(false)
@@ -168,24 +195,11 @@ function CameraView({ cameraName }: { cameraName: string }) {
           na sala LiveKit e qualquer broadcaster inscrito pode recebê-lo.
         </p>
         <p className="text-xs text-zinc-500 mt-1">
-          Sala: <span className="font-mono text-zinc-400">futebol</span>
+          Sala: <span className="font-mono text-zinc-400">{roomSlug}</span>
         </p>
         <p className="text-xs text-zinc-500 mt-1">
           Nome: <span className="font-mono text-zinc-400">{cameraName}</span>
         </p>
-      </div>
-
-      <div className="mt-3">
-        <button
-          onClick={() => {
-            const url = `${window.location.origin}/camera?name=${encodeURIComponent(cameraName)}`
-            navigator.clipboard.writeText(url)
-            alert(`Link da câmera copiado!\n\n${url}`)
-          }}
-          className="w-full bg-blue-600 hover:bg-blue-700 py-2 rounded-lg text-sm font-semibold"
-        >
-          📋 Copiar Link da Câmera
-        </button>
       </div>
     </div>
   )

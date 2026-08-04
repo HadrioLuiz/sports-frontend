@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
 import {
   LiveKitRoom,
   useTracks,
@@ -18,8 +19,23 @@ interface TokenResponse {
 }
 
 export default function ViewerPage() {
-  // Nome do espectador — lido de forma síncrona, mesma técnica
-  // usada em camera.tsx (evita react-hooks/set-state-in-effect)
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-black text-white flex items-center justify-center p-4">
+          <p className="text-zinc-500 text-sm">Carregando...</p>
+        </div>
+      }
+    >
+      <ViewerPageContent />
+    </Suspense>
+  )
+}
+
+function ViewerPageContent() {
+  const searchParams = useSearchParams()
+  const roomSlug = searchParams.get('room')
+
   const [viewerName] = useState(() => {
     if (typeof window === 'undefined') return 'Espectador'
     return new URLSearchParams(window.location.search).get('name') || 'Espectador'
@@ -29,21 +45,31 @@ export default function ViewerPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    const identity = `viewer-${crypto.randomUUID().slice(0, 8)}`
+    if (!roomSlug) {
+      queueMicrotask(() => setError('Transmissão não especificada.'))
+      return
+    }
 
     fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/token?room=futebol&identity=${identity}&name=${encodeURIComponent(viewerName)}&role=viewer`
+      `${process.env.NEXT_PUBLIC_API_URL}/token/viewer?room_slug=${encodeURIComponent(roomSlug)}&name=${encodeURIComponent(viewerName)}`
     )
-      .then(res => {
-        if (!res.ok) throw new Error('Falha ao buscar token')
+      .then(async res => {
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}))
+          throw new Error(body.detail || 'Falha ao buscar token')
+        }
         return res.json()
       })
-      .then((data: TokenResponse) => setTokenData(data))
+      .then((data: TokenResponse) => {
+        queueMicrotask(() => setTokenData(data))
+      })
       .catch(err => {
         console.error('Erro ao obter token:', err)
-        setError('Não foi possível conectar à transmissão.')
+        queueMicrotask(() => {
+          setError(err.message || 'Não foi possível conectar à transmissão.')
+        })
       })
-  }, [viewerName])
+  }, [roomSlug, viewerName])
 
   if (error) {
     return (
@@ -86,7 +112,6 @@ function ViewerView() {
   const cameraTracks = useTracks([Track.Source.Camera])
   const { chatMessages, send: sendChatMessage } = useChat()
 
-  // 🔥 Escuta o canal onde o broadcaster anuncia qual câmera está ao vivo
   useDataChannel('active-camera', (msg) => {
     try {
       const text = new TextDecoder().decode(msg.payload)
