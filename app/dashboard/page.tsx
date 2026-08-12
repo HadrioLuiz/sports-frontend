@@ -16,18 +16,29 @@ export default function DashboardPage() {
   const [slug, setSlug] = useState("");
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!getToken()) {
       router.push("/login");
       return;
     }
-    // Busca se o usuário já tem sala ativa
-    apiFetch("/rooms").then((rooms: (Room & { owner_id: number })[]) => {
-      const user = getUser();
-      const mine = rooms.find((r) => r.owner_id === user?.id && r.status === "active");
-      if (mine) setRoom(mine);
-    });
+
+    apiFetch("/rooms")
+      .then((rooms: (Room & { owner_id: number })[]) => {
+        const user = getUser();
+        const mine = rooms.find((r) => r.owner_id === user?.id && r.status === "active");
+        queueMicrotask(() => {
+          if (mine) setRoom(mine);
+          setLoading(false);
+        });
+      })
+      .catch((err) => {
+        queueMicrotask(() => {
+          setError(err instanceof Error ? err.message : "Erro ao carregar suas transmissões");
+          setLoading(false);
+        });
+      });
   }, [router]);
 
   async function handleCreateRoom(e: React.FormEvent) {
@@ -44,11 +55,37 @@ export default function DashboardPage() {
     }
   }
 
+  async function handleCloseRoom() {
+    if (!room) return;
+    const confirmed = window.confirm(
+      "Tem certeza que deseja encerrar a transmissão? Todos os participantes serão desconectados."
+    );
+    if (!confirmed) return;
+
+    try {
+      await apiFetch(`/rooms/${room.id}/close`, { method: "POST" });
+      setRoom(null);
+      setInviteLink(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao encerrar transmissão");
+    }
+  }
+
   async function handleGenerateInvite() {
     if (!room) return;
-    const invite = await apiFetch(`/rooms/${room.id}/invite`, { method: "POST" });
-    setInviteLink(
-      `${window.location.origin}/camera?invite_token=${invite.token}`
+    try {
+      const invite = await apiFetch(`/rooms/${room.id}/invite`, { method: "POST" });
+      setInviteLink(`${window.location.origin}/camera?invite_token=${invite.token}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao gerar convite");
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-black">
+        <p className="text-sm text-zinc-500">Carregando...</p>
+      </div>
     );
   }
 
@@ -76,6 +113,7 @@ export default function DashboardPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-black text-white">
       <h1 className="text-xl font-semibold">Sala: {room.slug}</h1>
+      {error && <p className="text-sm text-red-400">{error}</p>}
       <button
         onClick={() => router.push(`/broadcaster?room_id=${room.id}`)}
         className="rounded bg-green-600 px-4 py-2"
@@ -90,6 +128,12 @@ export default function DashboardPage() {
           {inviteLink}
         </p>
       )}
+      <button
+        onClick={handleCloseRoom}
+        className="rounded bg-red-600 px-4 py-2 hover:bg-red-700"
+      >
+        Encerrar transmissão
+      </button>
     </div>
   );
 }

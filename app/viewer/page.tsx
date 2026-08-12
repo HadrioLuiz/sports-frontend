@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, Suspense } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useSearchParams, useRouter } from 'next/navigation'
 import {
   LiveKitRoom,
   useTracks,
@@ -103,11 +103,13 @@ function ViewerPageContent() {
 }
 
 function ViewerView() {
+  const router = useRouter()
   const connectionState = useConnectionState()
   const isConnected = connectionState === ConnectionState.Connected
 
   const [inputMessage, setInputMessage] = useState('')
   const [activeCameraId, setActiveCameraId] = useState<string | null>(null)
+  const [hasConnected, setHasConnected] = useState(false)
 
   const cameraTracks = useTracks([Track.Source.Camera])
   const { chatMessages, send: sendChatMessage } = useChat()
@@ -132,6 +134,23 @@ function ViewerView() {
       setInputMessage('')
     }
   }, [inputMessage, sendChatMessage])
+
+  // Marca que já conectamos de fato pelo menos uma vez — isso evita
+  // que o estado inicial de conexão (que também passa por "Disconnected"
+  // antes de conectar) dispare o redirecionamento por engano.
+  useEffect(() => {
+    if (isConnected) {
+      queueMicrotask(() => setHasConnected(true))
+    }
+  }, [isConnected])
+
+  // Sala encerrada (delete_room no LiveKit) → o SDK desconecta o
+  // participante de verdade. Detectamos isso e mandamos o viewer pra home.
+  useEffect(() => {
+    if (hasConnected && connectionState === ConnectionState.Disconnected) {
+      router.push('/')
+    }
+  }, [hasConnected, connectionState, router])
 
   return (
     <div className="min-h-screen bg-black text-white p-6">
