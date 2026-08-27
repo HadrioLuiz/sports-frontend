@@ -1,3 +1,5 @@
+import type { NextConfig } from "next";
+
 const nextConfig: NextConfig = {
   allowedDevOrigins: [
     'localhost',
@@ -6,3 +8,5 @@ const nextConfig: NextConfig = {
     'hrzplsl7-8000.brs.devtunnels.ms',
   ],
 };
+
+export default nextConfig;
