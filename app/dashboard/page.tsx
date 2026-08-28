@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch, getToken, getUser } from "@/lib/api";
+import { apiFetch, getToken, getUser, clearAuth } from "@/lib/api";
 
 type Room = {
   id: number;
@@ -69,51 +69,67 @@ export default function DashboardPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-black">
-        <p className="text-sm text-zinc-500">Carregando...</p>
-      </div>
-    );
-  }
-
-  if (!room) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-black">
-        <form onSubmit={handleCreateRoom} className="w-full max-w-sm space-y-4 rounded-lg bg-neutral-900 p-8">
-          <h1 className="text-xl font-semibold text-white">Criar transmissão</h1>
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          <input
-            placeholder="Nome da sala (ex: final-do-campeonato)"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            className="w-full rounded bg-neutral-800 px-3 py-2 text-white"
-            required
-          />
-          <button type="submit" className="w-full rounded bg-blue-600 py-2 text-white">
-            Criar
-          </button>
-        </form>
-      </div>
-    );
+  function handleLogout() {
+    clearAuth();
+    router.push("/");
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-black text-white">
-      <h1 className="text-xl font-semibold">Sala: {room.slug}</h1>
-      {error && <p className="text-sm text-red-400">{error}</p>}
-      <button
-        onClick={() => router.push(`/broadcaster?room_id=${room.id}`)}
-        className="rounded bg-green-600 px-4 py-2"
-      >
-        Ir para transmissão
-      </button>
-      <button
-        onClick={handleCloseRoom}
-        className="rounded bg-red-600 px-4 py-2 hover:bg-red-700"
-      >
-        Encerrar transmissão
-      </button>
+    <div className="min-h-screen bg-black text-white">
+      <header className="flex items-center justify-between border-b border-zinc-800 p-4">
+        <button
+          onClick={() => router.push("/")}
+          className="rounded bg-zinc-800 px-4 py-2 text-sm font-semibold hover:bg-zinc-700"
+        >
+          ← Voltar
+        </button>
+        <button
+          onClick={handleLogout}
+          className="rounded bg-red-600 px-4 py-2 text-sm font-semibold hover:bg-red-700"
+        >
+          Sair
+        </button>
+      </header>
+
+      {loading ? (
+        <div className="flex min-h-[calc(100vh-73px)] items-center justify-center">
+          <p className="text-sm text-zinc-500">Carregando...</p>
+        </div>
+      ) : !room ? (
+        <div className="flex min-h-[calc(100vh-73px)] items-center justify-center">
+          <form onSubmit={handleCreateRoom} className="w-full max-w-sm space-y-4 rounded-lg bg-neutral-900 p-8">
+            <h1 className="text-xl font-semibold text-white">Criar transmissão</h1>
+            {error && <p className="text-sm text-red-400">{error}</p>}
+            <input
+              placeholder="Nome da sala (ex: final-do-campeonato)"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              className="w-full rounded bg-neutral-800 px-3 py-2 text-white"
+              required
+            />
+            <button type="submit" className="w-full rounded bg-blue-600 py-2 text-white">
+              Criar
+            </button>
+          </form>
+        </div>
+      ) : (
+        <div className="flex min-h-[calc(100vh-73px)] flex-col items-center justify-center gap-4">
+          <h1 className="text-xl font-semibold">Sala: {room.slug}</h1>
+          {error && <p className="text-sm text-red-400">{error}</p>}
+          <button
+            onClick={() => router.push(`/broadcaster?room_id=${room.id}`)}
+            className="rounded bg-green-600 px-4 py-2"
+          >
+            Ir para transmissão
+          </button>
+          <button
+            onClick={handleCloseRoom}
+            className="rounded bg-red-600 px-4 py-2 hover:bg-red-700"
+          >
+            Encerrar transmissão
+          </button>
+        </div>
+      )}
     </div>
   );
 }
