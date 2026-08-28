@@ -115,6 +115,9 @@ function BroadcasterView({ roomSlug, roomId }: { roomSlug: string; roomId: numbe
   const [showAllCameras, setShowAllCameras] = useState(true)
   const [inputMessage, setInputMessage] = useState('')
   const [closing, setClosing] = useState(false)
+  const [inviteLink, setInviteLink] = useState<string | null>(null)
+  const [inviteError, setInviteError] = useState<string | null>(null)
+  const [generatingInvite, setGeneratingInvite] = useState(false)
 
   const cameraTracks = useTracks([Track.Source.Camera])
   const { chatMessages, send: sendChatMessage } = useChat()
@@ -135,6 +138,19 @@ function BroadcasterView({ roomSlug, roomId }: { roomSlug: string; roomId: numbe
     if (inputMessage.trim()) {
       sendChatMessage(inputMessage.trim())
       setInputMessage('')
+    }
+  }
+
+  async function handleGenerateInvite() {
+    setInviteError(null)
+    setGeneratingInvite(true)
+    try {
+      const invite = await apiFetch(`/rooms/${roomId}/invite`, { method: 'POST' })
+      setInviteLink(`${window.location.origin}/camera?invite_token=${invite.token}`)
+    } catch (err) {
+      setInviteError(err instanceof Error ? err.message : 'Erro ao gerar convite')
+    } finally {
+      setGeneratingInvite(false)
     }
   }
 
@@ -265,6 +281,23 @@ function BroadcasterView({ roomSlug, roomId }: { roomSlug: string; roomId: numbe
         </div>
 
         <div className="space-y-4">
+          <div className="bg-zinc-900 rounded-xl p-4">
+            <h2 className="text-lg font-bold mb-3">🔗 Convite de Câmera</h2>
+            <button
+              onClick={handleGenerateInvite}
+              disabled={generatingInvite}
+              className="w-full bg-neutral-700 hover:bg-neutral-600 disabled:opacity-50 py-2 rounded-lg text-sm font-semibold"
+            >
+              {generatingInvite ? 'Gerando...' : 'Gerar link de convite'}
+            </button>
+            {inviteError && <p className="text-xs text-red-400 mt-2">{inviteError}</p>}
+            {inviteLink && (
+              <p className="mt-3 break-all rounded-lg bg-zinc-800 p-3 text-xs text-zinc-300">
+                {inviteLink}
+              </p>
+            )}
+          </div>
+
           <div className="bg-zinc-900 rounded-xl p-4">
             <h2 className="text-lg font-bold mb-3">🎥 Câmeras</h2>
             <div className="space-y-1 max-h-32 overflow-y-auto">

@@ -14,7 +14,6 @@ export default function DashboardPage() {
   const router = useRouter();
   const [room, setRoom] = useState<Room | null>(null);
   const [slug, setSlug] = useState("");
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -65,19 +64,8 @@ export default function DashboardPage() {
     try {
       await apiFetch(`/rooms/${room.id}/close`, { method: "POST" });
       setRoom(null);
-      setInviteLink(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao encerrar transmissão");
-    }
-  }
-
-  async function handleGenerateInvite() {
-    if (!room) return;
-    try {
-      const invite = await apiFetch(`/rooms/${room.id}/invite`, { method: "POST" });
-      setInviteLink(`${window.location.origin}/camera?invite_token=${invite.token}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao gerar convite");
     }
   }
 
@@ -120,14 +108,6 @@ export default function DashboardPage() {
       >
         Ir para transmissão
       </button>
-      <button onClick={handleGenerateInvite} className="rounded bg-neutral-700 px-4 py-2">
-        Gerar link de convite para câmera
-      </button>
-      {inviteLink && (
-        <p className="max-w-md break-all rounded bg-neutral-900 p-3 text-sm text-neutral-300">
-          {inviteLink}
-        </p>
-      )}
       <button
         onClick={handleCloseRoom}
         className="rounded bg-red-600 px-4 py-2 hover:bg-red-700"
