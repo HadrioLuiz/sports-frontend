@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, getToken, getUser, clearAuth } from "@/lib/api";
+import { SPORTS_LIST } from "@/lib/sportDisplay";
 
 type Room = {
   id: number;
@@ -14,6 +15,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const [room, setRoom] = useState<Room | null>(null);
   const [slug, setSlug] = useState("");
+  const [sportsProfile, setSportsProfile] = useState(SPORTS_LIST[0]?.value ?? "soccer");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -46,7 +48,7 @@ export default function DashboardPage() {
     try {
       const newRoom = await apiFetch("/rooms", {
         method: "POST",
-        body: JSON.stringify({ slug }),
+        body: JSON.stringify({ slug, sports_profile: sportsProfile }),
       });
       setRoom(newRoom);
     } catch (err) {
@@ -107,6 +109,17 @@ export default function DashboardPage() {
               className="w-full rounded bg-neutral-800 px-3 py-2 text-white"
               required
             />
+            <select
+              value={sportsProfile}
+              onChange={(e) => setSportsProfile(e.target.value)}
+              className="w-full rounded bg-neutral-800 px-3 py-2 text-white"
+            >
+              {SPORTS_LIST.map((sport) => (
+                <option key={sport.value} value={sport.value}>
+                  {sport.label}
+                </option>
+              ))}
+            </select>
             <button type="submit" className="w-full rounded bg-blue-600 py-2 text-white">
               Criar
             </button>
