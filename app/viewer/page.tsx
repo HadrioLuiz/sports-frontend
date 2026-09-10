@@ -6,11 +6,12 @@ import {
   LiveKitRoom,
   useTracks,
   useChat,
-  useDataChannel,
   useConnectionState,
   VideoTrack,
 } from '@livekit/components-react'
 import { ConnectionState, Track } from 'livekit-client'
+import { useLiveState } from '@/hooks/useLiveState'
+import LiveOverlay from '@/components/LiveOverlay'
 import '@livekit/components-styles'
 
 interface TokenResponse {
@@ -97,32 +98,24 @@ function ViewerPageContent() {
       data-lk-theme="default"
       style={{ height: '100vh' }}
     >
-      <ViewerView />
+      <ViewerView roomSlug={roomSlug ?? ''} />
     </LiveKitRoom>
   )
 }
 
-function ViewerView() {
+function ViewerView({ roomSlug }: { roomSlug: string }) {
   const router = useRouter()
   const connectionState = useConnectionState()
   const isConnected = connectionState === ConnectionState.Connected
 
   const [inputMessage, setInputMessage] = useState('')
-  const [activeCameraId, setActiveCameraId] = useState<string | null>(null)
   const [hasConnected, setHasConnected] = useState(false)
 
   const cameraTracks = useTracks([Track.Source.Camera])
   const { chatMessages, send: sendChatMessage } = useChat()
+  const { liveState, timerSeconds } = useLiveState(roomSlug)
 
-  useDataChannel('active-camera', (msg) => {
-    try {
-      const text = new TextDecoder().decode(msg.payload)
-      const data = JSON.parse(text) as { identity: string | null }
-      setActiveCameraId(data.identity)
-    } catch (err) {
-      console.error('Erro ao processar seleção de câmera:', err)
-    }
-  })
+  const activeCameraId = liveState?.active_camera_identity ?? null
 
   const activeTrack = cameraTracks.find(
     t => t.participant.identity === activeCameraId
@@ -135,17 +128,12 @@ function ViewerView() {
     }
   }, [inputMessage, sendChatMessage])
 
-  // Marca que já conectamos de fato pelo menos uma vez — isso evita
-  // que o estado inicial de conexão (que também passa por "Disconnected"
-  // antes de conectar) dispare o redirecionamento por engano.
   useEffect(() => {
     if (isConnected) {
       queueMicrotask(() => setHasConnected(true))
     }
   }, [isConnected])
 
-  // Sala encerrada (delete_room no LiveKit) → o SDK desconecta o
-  // participante de verdade. Detectamos isso e mandamos o viewer pra home.
   useEffect(() => {
     if (hasConnected && connectionState === ConnectionState.Disconnected) {
       router.push('/')
@@ -175,6 +163,7 @@ function ViewerView() {
                   <span className="w-2 h-2 bg-white rounded-full animate-pulse" />
                   AO VIVO
                 </div>
+                {liveState && <LiveOverlay liveState={liveState} timerSeconds={timerSeconds} />}
               </>
             ) : (
               <div className="flex items-center justify-center h-full text-zinc-500">
