@@ -177,11 +177,18 @@ function BroadcasterView({
   const [editingNames, setEditingNames] = useState(false);
   const [editingTimer, setEditingTimer] = useState(false);
 
+  // FIX: selectedIdentity precisa ser declarado ANTES de ser usado em
+  // selectedTrack. Antes disso estava invertido, e como as duas const
+  // ficam na "temporal dead zone" até serem inicializadas, o componente
+  // quebrava com "Cannot access 'selectedIdentity' before initialization"
+  // assim que um re-render acontecia (por exemplo, quando uma câmera
+  // conectava e cameraTracks mudava).
+  const selectedIdentity = liveState?.active_camera_identity ?? null;
+
   const selectedTrack = cameraTracks.find(
     (t) => t.participant.identity === selectedIdentity,
   );
 
-  const selectedIdentity = liveState?.active_camera_identity ?? null;
   const selectCamera = useCallback(
     async (identity: string | null) => {
       try {
