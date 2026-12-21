@@ -6,8 +6,8 @@ export const SPORT_DISPLAY: Record<
   basketball: { label: 'Basquete', periodLabel: 'Quarto', showScore: true, timerEnabled: true },
   volleyball: { label: 'Vôlei', periodLabel: 'Set', showScore: true, timerEnabled: false },
   boxing: { label: 'Boxe', periodLabel: 'Round', showScore: false, timerEnabled: true },
-  esports_cs: { label: 'Game', periodLabel: 'Game', showScore: true, timerEnabled: true },
-  esports_league: { label: 'Game', periodLabel: 'Game', showScore: true, timerEnabled: true }
+  esports_cs: { label: 'E-sports', periodLabel: 'Game', showScore: true, timerEnabled: true },
+  esports_league: { label: 'League of Legends', periodLabel: 'Game', showScore: true, timerEnabled: true }
 };
 
 export const SPORTS_LIST = Object.entries(SPORT_DISPLAY).map(([value, info]) => ({
