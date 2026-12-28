@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useCallback, Suspense } from "react";
@@ -114,7 +115,10 @@ function BroadcasterPageContent() {
       data-lk-theme="default"
       style={{ height: "100vh" }}
     >
-      <BroadcasterView roomSlug={tokenData.room_slug} roomId={Number(roomId)} />
+      <BroadcasterView
+        roomSlug={tokenData.room_slug}
+        roomId={Number(roomId)}
+      />
     </LiveKitRoom>
   );
 }
@@ -131,6 +135,11 @@ function BroadcasterView({
   const isConnected = connectionState === ConnectionState.Connected;
 
   const [showAllCameras, setShowAllCameras] = useState(true);
+
+  // Câmera preparada para entrar no ar.
+  // A seleção não altera o Program.
+  const [previewIdentity, setPreviewIdentity] = useState<string | null>(null);
+
   const [inputMessage, setInputMessage] = useState("");
   const [closing, setClosing] = useState(false);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
@@ -153,8 +162,6 @@ function BroadcasterView({
 
   /*
    * Valores atuais vindos do liveState.
-   *
-   * liveState continua sendo a fonte dos dados salvos.
    */
   const teamAName = liveState?.team_a_name ?? "";
   const teamBName = liveState?.team_b_name ?? "";
@@ -163,46 +170,92 @@ function BroadcasterView({
 
   /*
    * Estados locais usados somente durante a edição.
-   *
-   * Não usamos useEffect para copiar liveState para esses estados.
-   * Isso evita o erro react-hooks/set-state-in-effect.
    */
   const [editTeamAName, setEditTeamAName] = useState("");
   const [editTeamBName, setEditTeamBName] = useState("");
 
   const [editTimerMode, setEditTimerMode] = useState<"up" | "down">("up");
-
   const [editTimerDuration, setEditTimerDuration] = useState(600);
 
   const [editingNames, setEditingNames] = useState(false);
   const [editingTimer, setEditingTimer] = useState(false);
 
-  // FIX: selectedIdentity precisa ser declarado ANTES de ser usado em
-  // selectedTrack. Antes disso estava invertido, e como as duas const
-  // ficam na "temporal dead zone" até serem inicializadas, o componente
-  // quebrava com "Cannot access 'selectedIdentity' before initialization"
-  // assim que um re-render acontecia (por exemplo, quando uma câmera
-  // conectava e cameraTracks mudava).
+  /*
+   * PROGRAM:
+   * Câmera atualmente transmitida para os espectadores.
+   */
   const selectedIdentity = liveState?.active_camera_identity ?? null;
 
   const selectedTrack = cameraTracks.find(
     (t) => t.participant.identity === selectedIdentity,
   );
 
+  /*
+   * PREVIEW:
+   * Câmera escolhida pelo operador.
+   *
+   * Caso nenhuma câmera tenha sido escolhida,
+   * utiliza a câmera que está atualmente no Program.
+   */
+  const currentPreviewIdentity = previewIdentity ?? selectedIdentity;
+
+  const previewTrack = cameraTracks.find(
+    (t) => t.participant.identity === currentPreviewIdentity,
+  );
+
+  /*
+   * Atualiza a câmera que será transmitida.
+   * Esta função só deve ser chamada ao confirmar TAKE ou CUT.
+   */
   const selectCamera = useCallback(
     async (identity: string | null) => {
       try {
         const updated = await apiFetch(`/rooms/${roomId}/live/camera`, {
           method: "POST",
-          body: JSON.stringify({ active_camera_identity: identity }),
+          body: JSON.stringify({
+            active_camera_identity: identity,
+          }),
         });
+
         applyAndBroadcast(updated);
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao trocar câmera");
+        alert(
+          err instanceof Error
+            ? err.message
+            : "Erro ao trocar câmera",
+        );
       }
     },
     [roomId, applyAndBroadcast],
   );
+
+  /*
+   * TAKE:
+   * Coloca a câmera do Preview no Program.
+   */
+  const handleTake = useCallback(async () => {
+    if (!currentPreviewIdentity) return;
+
+    if (currentPreviewIdentity === selectedIdentity) return;
+
+    await selectCamera(currentPreviewIdentity);
+  }, [currentPreviewIdentity, selectedIdentity, selectCamera]);
+
+  /*
+   * CUT:
+   * Corte imediato para a câmera selecionada no Preview.
+   *
+   * Nesta primeira versão, TAKE e CUT possuem o mesmo
+   * comportamento porque ainda não existem transições.
+   */
+  const handleCut = useCallback(async () => {
+    if (!currentPreviewIdentity) return;
+
+    if (currentPreviewIdentity === selectedIdentity) return;
+
+    await selectCamera(currentPreviewIdentity);
+  }, [currentPreviewIdentity, selectedIdentity, selectCamera]);
+
   const sendMessageHandler = () => {
     if (inputMessage.trim()) {
       sendChatMessage(inputMessage.trim());
@@ -224,7 +277,9 @@ function BroadcasterView({
       );
     } catch (err) {
       setInviteError(
-        err instanceof Error ? err.message : "Erro ao gerar convite",
+        err instanceof Error
+          ? err.message
+          : "Erro ao gerar convite",
       );
     } finally {
       setGeneratingInvite(false);
@@ -248,7 +303,9 @@ function BroadcasterView({
       router.push("/dashboard");
     } catch (err) {
       alert(
-        err instanceof Error ? err.message : "Erro ao encerrar transmissão",
+        err instanceof Error
+          ? err.message
+          : "Erro ao encerrar transmissão",
       );
 
       setClosing(false);
@@ -268,7 +325,9 @@ function BroadcasterView({
       applyAndBroadcast(updated);
     } catch (err) {
       alert(
-        err instanceof Error ? err.message : "Erro ao atualizar transmissão",
+        err instanceof Error
+          ? err.message
+          : "Erro ao atualizar transmissão",
       );
     }
   }
@@ -279,7 +338,9 @@ function BroadcasterView({
     const field = team === "a" ? "team_a_score" : "team_b_score";
 
     const current =
-      team === "a" ? liveState.team_a_score : liveState.team_b_score;
+      team === "a"
+        ? liveState.team_a_score
+        : liveState.team_b_score;
 
     try {
       const updated = await apiFetch(`/rooms/${roomId}/score`, {
@@ -291,14 +352,21 @@ function BroadcasterView({
 
       applyAndBroadcast(updated);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao atualizar placar");
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Erro ao atualizar placar",
+      );
     }
   }
 
   async function adjustPeriodScore(team: "a" | "b", delta: number) {
     if (!liveState) return;
 
-    const field = team === "a" ? "team_a_period_score" : "team_b_period_score";
+    const field =
+      team === "a"
+        ? "team_a_period_score"
+        : "team_b_period_score";
 
     const current =
       team === "a"
@@ -316,18 +384,15 @@ function BroadcasterView({
       applyAndBroadcast(updated);
     } catch (err) {
       alert(
-        err instanceof Error ? err.message : "Erro ao atualizar placar do set",
+        err instanceof Error
+          ? err.message
+          : "Erro ao atualizar placar do set",
       );
     }
   }
 
   /*
-   * Quando o usuário começa a editar os nomes,
-   * copiamos os valores atuais do liveState para os
-   * estados locais.
-   *
-   * Isso acontece como consequência de uma ação do usuário,
-   * não dentro de um useEffect.
+   * Edição dos nomes dos times.
    */
   function startEditingNames() {
     if (editingNames) return;
@@ -352,7 +417,11 @@ function BroadcasterView({
       applyAndBroadcast(updated);
       setEditingNames(false);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao atualizar nomes");
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Erro ao atualizar nomes",
+      );
     }
   }
 
@@ -372,7 +441,11 @@ function BroadcasterView({
 
       applyAndBroadcast(updated);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao avançar período");
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Erro ao avançar período",
+      );
     }
   }
 
@@ -384,7 +457,11 @@ function BroadcasterView({
 
       applyAndBroadcast(updated);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao iniciar cronômetro");
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Erro ao iniciar cronômetro",
+      );
     }
   }
 
@@ -396,7 +473,11 @@ function BroadcasterView({
 
       applyAndBroadcast(updated);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao pausar cronômetro");
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Erro ao pausar cronômetro",
+      );
     }
   }
 
@@ -412,14 +493,14 @@ function BroadcasterView({
 
       applyAndBroadcast(updated);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao zerar cronômetro");
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Erro ao zerar cronômetro",
+      );
     }
   }
 
-  /*
-   * Inicia a edição da configuração do cronômetro
-   * usando os valores atuais do liveState.
-   */
   function startEditingTimer() {
     if (editingTimer) return;
 
@@ -435,7 +516,9 @@ function BroadcasterView({
         body: JSON.stringify({
           timer_mode: editTimerMode,
           timer_duration_seconds:
-            editTimerMode === "down" ? editTimerDuration : null,
+            editTimerMode === "down"
+              ? editTimerDuration
+              : null,
         }),
       });
 
@@ -443,18 +526,22 @@ function BroadcasterView({
       setEditingTimer(false);
     } catch (err) {
       alert(
-        err instanceof Error ? err.message : "Erro ao configurar cronômetro",
+        err instanceof Error
+          ? err.message
+          : "Erro ao configurar cronômetro",
       );
     }
   }
 
   return (
     <div className="min-h-screen bg-black text-white p-6">
+      {/* CABEÇALHO */}
       <header className="flex justify-between items-center mb-6">
         <div>
           <h1 className="text-3xl font-bold">🎬 SportsCast</h1>
-
-          <p className="text-sm text-zinc-400">Broadcaster</p>
+          <p className="text-sm text-zinc-400">
+            Master Control / Broadcaster
+          </p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -479,56 +566,142 @@ function BroadcasterView({
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* ÁREA PRINCIPAL */}
         <div className="lg:col-span-2 space-y-4">
-          {/* Vídeo principal */}
-          <div className="bg-zinc-900 rounded-xl overflow-hidden aspect-video relative">
-            {selectedTrack ? (
-              <>
-                <VideoTrack
-                  trackRef={selectedTrack}
-                  className="w-full h-full object-cover"
-                />
 
-                <div className="absolute top-3 left-3 flex items-center gap-2 bg-red-600 rounded-full px-3 py-1 text-xs font-bold">
-                  <span className="w-2 h-2 bg-white rounded-full animate-pulse" />
-                  AO VIVO
+          {/* PREVIEW E PROGRAM */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+
+            {/* MONITOR PREVIEW */}
+            <div className="bg-zinc-900 rounded-xl overflow-hidden">
+              <div className="flex items-center justify-between p-3 border-b border-zinc-800">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-yellow-400" />
+                  <h3 className="font-bold text-sm">PREVIEW</h3>
                 </div>
 
-                <div className="absolute bottom-3 left-3 bg-black/70 rounded-lg px-3 py-1 text-sm">
-                  {selectedTrack.participant.name ||
-                    selectedTrack.participant.identity}
-                </div>
-
-                {liveState && (
-                  <LiveOverlay
-                    liveState={liveState}
-                    timerSeconds={timerSeconds}
-                  />
-                )}
-              </>
-            ) : (
-              <div className="flex items-center justify-center h-full text-zinc-500">
-                <div className="text-center">
-                  <p className="text-4xl mb-2">📺</p>
-
-                  <p>Aguardando transmissão...</p>
-
-                  <p className="text-xs mt-2 text-zinc-600">
-                    {cameraTracks.length > 0
-                      ? `Selecione uma câmera (${cameraTracks.length} disponíveis)`
-                      : "Nenhuma câmera conectada"}
-                  </p>
-                </div>
+                <span className="text-xs text-yellow-400 font-bold">
+                  PRÓXIMA CÂMERA
+                </span>
               </div>
-            )}
+
+              <div className="aspect-video relative bg-black">
+                {previewTrack ? (
+                  <>
+                    <VideoTrack
+                      trackRef={previewTrack}
+                      className="w-full h-full object-cover"
+                    />
+
+                    <div className="absolute bottom-2 left-2 bg-black/70 rounded px-2 py-1 text-xs">
+                      {previewTrack.participant.name ||
+                        previewTrack.participant.identity}
+                    </div>
+
+                    <div className="absolute top-2 left-2 bg-yellow-500 text-black px-2 py-1 rounded text-xs font-bold">
+                      PREVIEW
+                    </div>
+                  </>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-zinc-500 text-sm">
+                    <div className="text-center">
+                      <p className="text-3xl mb-2">📺</p>
+                      <p>Nenhuma câmera disponível</p>
+                      <p className="text-xs mt-1">
+                        Selecione uma câmera no Multiview
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3">
+                <button
+                  onClick={handleTake}
+                  disabled={
+                    !previewTrack ||
+                    currentPreviewIdentity === selectedIdentity
+                  }
+                  className="w-full bg-green-600 hover:bg-green-700 disabled:bg-zinc-700 disabled:text-zinc-500 py-3 rounded-lg font-bold text-sm transition-colors"
+                >
+                  ▶ TAKE — COLOCAR NO AR
+                </button>
+              </div>
+            </div>
+
+            {/* MONITOR PROGRAM */}
+            <div className="bg-zinc-900 rounded-xl overflow-hidden">
+              <div className="flex items-center justify-between p-3 border-b border-zinc-800">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                  <h3 className="font-bold text-sm">PROGRAM</h3>
+                </div>
+
+                <span className="text-xs text-red-400 font-bold">
+                  AO VIVO
+                </span>
+              </div>
+
+              <div className="aspect-video relative bg-black">
+                {selectedTrack ? (
+                  <>
+                    <VideoTrack
+                      trackRef={selectedTrack}
+                      className="w-full h-full object-cover"
+                    />
+
+                    {liveState && (
+                      <LiveOverlay
+                        liveState={liveState}
+                        timerSeconds={timerSeconds}
+                      />
+                    )}
+
+                    <div className="absolute bottom-2 left-2 bg-black/70 rounded px-2 py-1 text-xs">
+                      {selectedTrack.participant.name ||
+                        selectedTrack.participant.identity}
+                    </div>
+
+                    <div className="absolute top-2 left-2 bg-red-600 px-2 py-1 rounded text-xs font-bold">
+                      ON AIR
+                    </div>
+                  </>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-zinc-500 text-sm">
+                    <div className="text-center">
+                      <p className="text-3xl mb-2">📡</p>
+                      <p>Aguardando câmera no ar...</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3">
+                <button
+                  onClick={handleCut}
+                  disabled={
+                    !previewTrack ||
+                    currentPreviewIdentity === selectedIdentity
+                  }
+                  className="w-full bg-red-600 hover:bg-red-700 disabled:bg-zinc-700 disabled:text-zinc-500 py-3 rounded-lg font-bold text-sm transition-colors"
+                >
+                  CUT — CORTE IMEDIATO
+                </button>
+              </div>
+            </div>
           </div>
 
-          {/* Pré-visualização das câmeras */}
+          {/* MULTIVIEW */}
           <div className="bg-zinc-900 rounded-xl p-4">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold">
-                📷 Pré-visualização das Câmeras
-              </h3>
+              <div>
+                <h3 className="text-sm font-semibold">
+                  🎥 MULTIVIEW — CÂMERAS
+                </h3>
+                <p className="text-xs text-zinc-500 mt-1">
+                  Selecione uma câmera para preparar no Preview.
+                </p>
+              </div>
 
               <div className="flex items-center gap-2">
                 <span className="text-xs text-zinc-500">
@@ -545,61 +718,77 @@ function BroadcasterView({
             </div>
 
             {showAllCameras && (
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                 {cameraTracks.length === 0 ? (
                   <div className="col-span-full text-center text-zinc-500 text-sm py-4">
                     Nenhuma câmera conectada ainda
                   </div>
                 ) : (
-                  cameraTracks.map((track) => (
-                    <div
-                      key={track.participant.identity}
-                      onClick={() => selectCamera(track.participant.identity)}
-                      className={`relative rounded-lg overflow-hidden cursor-pointer transition-all group ${
-                        selectedIdentity === track.participant.identity
-                          ? "ring-2 ring-green-500 ring-offset-2 ring-offset-black"
-                          : "hover:ring-1 hover:ring-zinc-600"
-                      }`}
-                    >
-                      <VideoTrack
-                        trackRef={track}
-                        className="w-full aspect-video object-cover"
-                      />
+                  cameraTracks.map((track) => {
+                    const identity = track.participant.identity;
+                    const isProgram = selectedIdentity === identity;
+                    const isPreview = currentPreviewIdentity === identity;
 
-                      <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-black/80 to-transparent p-2">
-                        <p className="text-xs font-medium truncate">
-                          {track.participant.name || track.participant.identity}
-                        </p>
-                      </div>
+                    return (
+                      <button
+                        type="button"
+                        key={identity}
+                        onClick={() => setPreviewIdentity(identity)}
+                        className={`relative text-left rounded-lg overflow-hidden transition-all ${
+                          isPreview
+                            ? "ring-2 ring-yellow-400 ring-offset-2 ring-offset-black"
+                            : "hover:ring-1 hover:ring-zinc-500"
+                        }`}
+                      >
+                        <VideoTrack
+                          trackRef={track}
+                          className="w-full aspect-video object-cover"
+                        />
 
-                      {selectedIdentity === track.participant.identity && (
-                        <div className="absolute top-2 right-2 bg-green-500 rounded-full w-2 h-2 animate-pulse" />
-                      )}
+                        <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-black/90 to-transparent p-2">
+                          <p className="text-xs font-medium truncate">
+                            {track.participant.name ||
+                              track.participant.identity}
+                          </p>
+                        </div>
 
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button className="bg-green-600 hover:bg-green-700 px-3 py-1 rounded text-xs font-semibold">
-                          Transmitir
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                        {isProgram && (
+                          <div className="absolute top-2 left-2 bg-red-600 px-2 py-1 rounded text-[10px] font-bold">
+                            PROGRAM
+                          </div>
+                        )}
+
+                        {isPreview && (
+                          <div className="absolute top-2 right-2 bg-yellow-500 text-black px-2 py-1 rounded text-[10px] font-bold">
+                            PREVIEW
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })
                 )}
               </div>
             )}
           </div>
         </div>
 
-        {/* Painel lateral */}
+        {/* PAINEL LATERAL */}
         <div className="space-y-4">
-          {/* Placar e cronômetro */}
+
+          {/* PLACAR E CRONÔMETRO */}
           <div className="bg-zinc-900 rounded-xl p-4">
-            <h2 className="text-lg font-bold mb-3">🏆 Placar e Cronômetro</h2>
+            <h2 className="text-lg font-bold mb-3">
+              🏆 Placar e Cronômetro
+            </h2>
 
             {liveLoading || !liveState || !sportDisplay ? (
-              <p className="text-xs text-zinc-500">Carregando controles...</p>
+              <p className="text-xs text-zinc-500">
+                Carregando controles...
+              </p>
             ) : (
               <div className="space-y-4">
-                {/* Status da transmissão */}
+
+                {/* STATUS DA TRANSMISSÃO */}
                 <button
                   onClick={handleToggleLive}
                   className={`w-full py-2 rounded-lg text-sm font-semibold ${
@@ -613,7 +802,7 @@ function BroadcasterView({
                     : "▶ Iniciar transmissão"}
                 </button>
 
-                {/* Nomes dos times */}
+                {/* NOMES DOS TIMES */}
                 <div className="space-y-2">
                   <div className="flex gap-2">
                     <input
@@ -626,7 +815,7 @@ function BroadcasterView({
 
                         setEditTeamAName(e.target.value);
                       }}
-                      className="flex-1 bg-zinc-800 rounded px-2 py-1 text-sm"
+                      className="flex-1 min-w-0 bg-zinc-800 rounded px-2 py-1 text-sm"
                       placeholder="Nome Time A"
                     />
 
@@ -640,7 +829,7 @@ function BroadcasterView({
 
                         setEditTeamBName(e.target.value);
                       }}
-                      className="flex-1 bg-zinc-800 rounded px-2 py-1 text-sm"
+                      className="flex-1 min-w-0 bg-zinc-800 rounded px-2 py-1 text-sm"
                       placeholder="Nome Time B"
                     />
                   </div>
@@ -660,13 +849,13 @@ function BroadcasterView({
                   </button>
                 </div>
 
-                {/* Placar */}
+                {/* PLACAR */}
                 {sportDisplay.showScore && (
                   <div className="flex items-center justify-between text-sm">
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => adjustScore("a", -1)}
-                        className="bg-zinc-800 hover:bg-zinc-700 w-6 h-6 rounded"
+                        className="bg-zinc-800 hover:bg-zinc-700 w-7 h-7 rounded"
                       >
                         -
                       </button>
@@ -677,7 +866,7 @@ function BroadcasterView({
 
                       <button
                         onClick={() => adjustScore("a", 1)}
-                        className="bg-zinc-800 hover:bg-zinc-700 w-6 h-6 rounded"
+                        className="bg-zinc-800 hover:bg-zinc-700 w-7 h-7 rounded"
                       >
                         +
                       </button>
@@ -688,7 +877,7 @@ function BroadcasterView({
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => adjustScore("b", -1)}
-                        className="bg-zinc-800 hover:bg-zinc-700 w-6 h-6 rounded"
+                        className="bg-zinc-800 hover:bg-zinc-700 w-7 h-7 rounded"
                       >
                         -
                       </button>
@@ -699,7 +888,7 @@ function BroadcasterView({
 
                       <button
                         onClick={() => adjustScore("b", 1)}
-                        className="bg-zinc-800 hover:bg-zinc-700 w-6 h-6 rounded"
+                        className="bg-zinc-800 hover:bg-zinc-700 w-7 h-7 rounded"
                       >
                         +
                       </button>
@@ -707,7 +896,7 @@ function BroadcasterView({
                   </div>
                 )}
 
-                {/* Pontuação do set - vôlei */}
+                {/* PONTUAÇÃO DO SET - VÔLEI */}
                 {liveState.sports_profile === "volleyball" && (
                   <div>
                     <p className="text-xs text-zinc-500 mb-1">
@@ -718,7 +907,7 @@ function BroadcasterView({
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => adjustPeriodScore("a", -1)}
-                          className="bg-zinc-800 hover:bg-zinc-700 w-6 h-6 rounded"
+                          className="bg-zinc-800 hover:bg-zinc-700 w-7 h-7 rounded"
                         >
                           -
                         </button>
@@ -729,7 +918,7 @@ function BroadcasterView({
 
                         <button
                           onClick={() => adjustPeriodScore("a", 1)}
-                          className="bg-zinc-800 hover:bg-zinc-700 w-6 h-6 rounded"
+                          className="bg-zinc-800 hover:bg-zinc-700 w-7 h-7 rounded"
                         >
                           +
                         </button>
@@ -740,7 +929,7 @@ function BroadcasterView({
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => adjustPeriodScore("b", -1)}
-                          className="bg-zinc-800 hover:bg-zinc-700 w-6 h-6 rounded"
+                          className="bg-zinc-800 hover:bg-zinc-700 w-7 h-7 rounded"
                         >
                           -
                         </button>
@@ -751,7 +940,7 @@ function BroadcasterView({
 
                         <button
                           onClick={() => adjustPeriodScore("b", 1)}
-                          className="bg-zinc-800 hover:bg-zinc-700 w-6 h-6 rounded"
+                          className="bg-zinc-800 hover:bg-zinc-700 w-7 h-7 rounded"
                         >
                           +
                         </button>
@@ -760,7 +949,7 @@ function BroadcasterView({
                   </div>
                 )}
 
-                {/* Avançar período */}
+                {/* AVANÇAR PERÍODO */}
                 <button
                   onClick={handleAdvancePeriod}
                   className="w-full bg-purple-600 hover:bg-purple-700 py-2 rounded-lg text-sm font-semibold"
@@ -769,7 +958,7 @@ function BroadcasterView({
                   Avançar
                 </button>
 
-                {/* Cronômetro */}
+                {/* CRONÔMETRO */}
                 {sportDisplay.timerEnabled && (
                   <div className="border-t border-zinc-800 pt-3 space-y-2">
                     <p className="text-center font-mono text-xl">
@@ -801,7 +990,7 @@ function BroadcasterView({
                       </button>
                     </div>
 
-                    {/* Configuração do cronômetro */}
+                    {/* CONFIGURAÇÃO DO CRONÔMETRO */}
                     {!liveState.timer_running && (
                       <div className="flex items-center gap-2 text-xs">
                         <select
@@ -812,12 +1001,13 @@ function BroadcasterView({
                               startEditingTimer();
                             }
 
-                            setEditTimerMode(e.target.value as "up" | "down");
+                            setEditTimerMode(
+                              e.target.value as "up" | "down",
+                            );
                           }}
                           className="bg-zinc-800 rounded px-2 py-1"
                         >
                           <option value="up">Progressivo</option>
-
                           <option value="down">Regressivo</option>
                         </select>
 
@@ -825,8 +1015,11 @@ function BroadcasterView({
                           "down" && (
                           <input
                             type="number"
+                            min="1"
                             value={
-                              editingTimer ? editTimerDuration : timerDuration
+                              editingTimer
+                                ? editTimerDuration
+                                : timerDuration
                             }
                             onFocus={startEditingTimer}
                             onChange={(e) => {
@@ -834,7 +1027,9 @@ function BroadcasterView({
                                 startEditingTimer();
                               }
 
-                              setEditTimerDuration(Number(e.target.value));
+                              setEditTimerDuration(
+                                Number(e.target.value),
+                              );
                             }}
                             className="bg-zinc-800 rounded px-2 py-1 w-20"
                             placeholder="segundos"
@@ -862,69 +1057,108 @@ function BroadcasterView({
             )}
           </div>
 
-          {/* Convite de câmera */}
+          {/* CONVITE DE CÂMERA */}
           <div className="bg-zinc-900 rounded-xl p-4">
-            <h2 className="text-lg font-bold mb-3">🔗 Convite de Câmera</h2>
+            <h2 className="text-lg font-bold mb-3">
+              🔗 Convite de Câmera
+            </h2>
 
             <button
               onClick={handleGenerateInvite}
               disabled={generatingInvite}
               className="w-full bg-neutral-700 hover:bg-neutral-600 disabled:opacity-50 py-2 rounded-lg text-sm font-semibold"
             >
-              {generatingInvite ? "Gerando..." : "Gerar link de convite"}
+              {generatingInvite
+                ? "Gerando..."
+                : "Gerar link de convite"}
             </button>
 
             {inviteError && (
-              <p className="text-xs text-red-400 mt-2">{inviteError}</p>
+              <p className="text-xs text-red-400 mt-2">
+                {inviteError}
+              </p>
             )}
 
             {inviteLink && (
-              <p className="mt-3 break-all rounded-lg bg-zinc-800 p-3 text-xs text-zinc-300">
-                {inviteLink}
-              </p>
+              <div className="mt-3 rounded-lg bg-zinc-800 p-3">
+                <p className="break-all text-xs text-zinc-300">
+                  {inviteLink}
+                </p>
+
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(inviteLink);
+                  }}
+                  className="mt-2 text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Copiar link
+                </button>
+              </div>
             )}
           </div>
 
-          {/* Lista de câmeras */}
+          {/* LISTA DE CÂMERAS */}
           <div className="bg-zinc-900 rounded-xl p-4">
-            <h2 className="text-lg font-bold mb-3">🎥 Câmeras</h2>
+            <h2 className="text-lg font-bold mb-3">
+              🎥 Câmeras
+            </h2>
 
-            <div className="space-y-1 max-h-32 overflow-y-auto">
+            <div className="space-y-1 max-h-40 overflow-y-auto">
               {cameraTracks.length === 0 ? (
                 <div className="text-zinc-500 text-center text-sm py-2">
                   Nenhuma câmera
                 </div>
               ) : (
-                cameraTracks.map((track) => (
-                  <div
-                    key={track.participant.identity}
-                    onClick={() => selectCamera(track.participant.identity)}
-                    className={`flex items-center justify-between p-1.5 rounded cursor-pointer transition-all ${
-                      selectedIdentity === track.participant.identity
-                        ? "bg-green-950/50"
-                        : "hover:bg-zinc-800"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
+                cameraTracks.map((track) => {
+                  const identity = track.participant.identity;
+                  const isProgram = selectedIdentity === identity;
+                  const isPreview = currentPreviewIdentity === identity;
 
-                      <span className="text-xs truncate max-w-25">
-                        {track.participant.name || track.participant.identity}
-                      </span>
-                    </div>
+                  return (
+                    <button
+                      type="button"
+                      key={identity}
+                      onClick={() => setPreviewIdentity(identity)}
+                      className={`w-full flex items-center justify-between p-2 rounded text-left transition-all ${
+                        isPreview
+                          ? "bg-yellow-950/50 ring-1 ring-yellow-500"
+                          : "hover:bg-zinc-800"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-2 h-2 shrink-0 rounded-full bg-green-500" />
 
-                    {selectedIdentity === track.participant.identity && (
-                      <span className="text-green-400 text-[10px]">●</span>
-                    )}
-                  </div>
-                ))
+                        <span className="text-xs truncate">
+                          {track.participant.name ||
+                            track.participant.identity}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        {isProgram && (
+                          <span className="text-[9px] bg-red-600 px-1.5 py-1 rounded font-bold">
+                            PGM
+                          </span>
+                        )}
+
+                        {isPreview && (
+                          <span className="text-[9px] bg-yellow-500 text-black px-1.5 py-1 rounded font-bold">
+                            PVW
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
 
-          {/* Chat */}
+          {/* CHAT */}
           <div className="bg-zinc-900 rounded-xl p-4">
-            <h2 className="text-lg font-bold mb-3">💬 Chat</h2>
+            <h2 className="text-lg font-bold mb-3">
+              💬 Chat
+            </h2>
 
             <div className="h-64 overflow-y-auto space-y-2 mb-3 text-sm">
               {chatMessages.length === 0 ? (
@@ -933,12 +1167,17 @@ function BroadcasterView({
                 </div>
               ) : (
                 chatMessages.map((msg) => (
-                  <div key={msg.id} className="border-b border-zinc-800 pb-1">
+                  <div
+                    key={msg.id}
+                    className="border-b border-zinc-800 pb-1"
+                  >
                     <span className="font-semibold text-blue-400">
                       {msg.from?.name ?? "Desconhecido"}:
                     </span>
 
-                    <span className="ml-2 text-zinc-300">{msg.message}</span>
+                    <span className="ml-2 text-zinc-300">
+                      {msg.message}
+                    </span>
                   </div>
                 ))
               )}
@@ -949,9 +1188,11 @@ function BroadcasterView({
                 type="text"
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && sendMessageHandler()}
+                onKeyDown={(e) =>
+                  e.key === "Enter" && sendMessageHandler()
+                }
                 placeholder="Digite uma mensagem..."
-                className="flex-1 bg-zinc-800 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-500"
+                className="flex-1 min-w-0 bg-zinc-800 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-500"
                 disabled={!isConnected}
               />
 
@@ -965,22 +1206,53 @@ function BroadcasterView({
             </div>
           </div>
 
-          {/* Informações */}
+          {/* INFORMAÇÕES */}
           <div className="bg-zinc-900 rounded-xl p-4 text-xs text-zinc-400">
             <p>
-              Sala: <span className="text-white font-mono">{roomSlug}</span>
+              Sala:{" "}
+              <span className="text-white font-mono">
+                {roomSlug}
+              </span>
             </p>
 
             <p>
               Status:{" "}
-              <span className={isConnected ? "text-green-400" : "text-red-400"}>
+              <span
+                className={
+                  isConnected
+                    ? "text-green-400"
+                    : "text-red-400"
+                }
+              >
                 {isConnected ? "Online" : "Offline"}
               </span>
             </p>
 
             <p>
               Câmeras:{" "}
-              <span className="text-white">{cameraTracks.length} ativas</span>
+              <span className="text-white">
+                {cameraTracks.length} ativas
+              </span>
+            </p>
+
+            <p>
+              Preview:{" "}
+              <span className="text-yellow-400">
+                {previewTrack
+                  ? previewTrack.participant.name ||
+                    previewTrack.participant.identity
+                  : "Nenhuma"}
+              </span>
+            </p>
+
+            <p>
+              Program:{" "}
+              <span className="text-red-400">
+                {selectedTrack
+                  ? selectedTrack.participant.name ||
+                    selectedTrack.participant.identity
+                  : "Nenhuma"}
+              </span>
             </p>
           </div>
         </div>
